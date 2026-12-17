@@ -81,6 +81,14 @@
       "matchStrings": ["seaweedfs_image_version = '(?<currentValue>[^']+)'"],
       "depNameTemplate": "chrislusf/seaweedfs",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^versions\\.env$/"],
+      "matchStrings": ["thehivemcp_image_version = '(?<currentValue>[^']+)'"],
+      "depNameTemplate": "ghcr.io/strangebeecorp/thehivemcp/thehivemcp",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     }
   ],
 

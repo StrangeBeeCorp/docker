@@ -289,6 +289,15 @@ scalligraph.modules += org.thp.thehive.connector.flow.FlowModule
 _EOF_
 }
 
+restart_running_nginx() {
+  local running
+  running=$(docker compose ps --quiet --status running nginx 2>/dev/null)
+  if [[ -n "${running}" ]]; then
+    info "Restarting nginx, so that it reads its new configuration..."
+    docker compose restart nginx
+  fi
+}
+
 init() {
   ELASTICSEARCH_PASSWORD=$(elasticsearch_password) || exit 1
 
@@ -377,10 +386,12 @@ _EOF_
   setup_temporal
   setup_thehive_flow_access
   setup_cortex_access
+  restart_running_nginx
 
   info "Default accounts:
         TheHive superadmin: ${THEHIVE_ADMIN_USER} / ${THEHIVE_ADMIN_PASSWORD}
         Cortex superadmin:  ${CORTEX_ADMIN_USER} / ${CORTEX_ADMIN_PASSWORD} (cortex_admin_password in .env)
+        TheHive MCP server: https://${SERVICE_HOSTNAME}/mcp, with the header X-TheHive-Api-Key: <TheHive API key>
         Change these passwords before exposing this host.
         "
   if [[ "${STATUS}" == 0 ]]; then

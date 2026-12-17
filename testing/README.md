@@ -22,6 +22,42 @@ It also creates:
 
 Cortex listens on `0.0.0.0:9001`: change these passwords before exposing the host.
 
+## TheHive MCP server
+
+The stack has a TheHive MCP server. An MCP client, such as Claude Code,
+connects to it at `https://<server name>/mcp`, with the Streamable HTTP
+transport. `init.sh` prints this address at the end.
+
+Each request must have the TheHive API key of a user, in the header
+`X-TheHive-Api-Key: <key>` or `Authorization: Bearer <key>`. nginx refuses a
+request with no key or with a key that TheHive does not accept (`401`). The
+MCP server acts in TheHive with the rights and the organisation of this user.
+The header `X-TheHive-Org` selects another organisation of the user.
+
+The key `thehivemcp_permissions` of `.env` sets the permission profile of the
+MCP server: `read_only` (the default) or `admin`, which also lets the MCP
+client create and change data. Run `docker compose up -d` after a change.
+`init.sh` keeps the value of `.env`.
+
+For a profile of your own, put a permissions file in the folder
+`thehive-mcp/config/`, and set `thehivemcp_permissions` to
+`/app/config/<file name>`. The MCP server reads this folder only, and cannot
+change it. On Linux, the folder must have the mode 755 and the file the mode
+644: the MCP server does not start when it cannot read the file.
+
+nginx uses a self-signed certificate by default. Make your MCP client trust
+`nginx/certs/server.crt`, for example with `NODE_EXTRA_CA_CERTS` for a Node.js
+client. Or put your own certificate in `certificates/` before you run
+`init.sh`.
+
+Example with Claude Code:
+
+```bash
+export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/server.crt"
+claude mcp add --transport http thehive https://<server name>/mcp \
+  --header "X-TheHive-Api-Key: <TheHive API key>"
+```
+
 ## Configuration
 
 `dot.env.template` lists every variable of `.env`, with its default. `init.sh` writes `.env` from it, keeps the values already set in an existing `.env`, and sets the `###CHANGEME###` ones.
@@ -32,5 +68,26 @@ The stack runs on a fixed subnet, `172.30.0.0/24` by default. TheHive, Cortex an
 
 If the subnet overlaps an existing network or VPN route (`Pool overlaps` at startup), change `stack_subnet`, `stack_ip_range` and the three addresses together in `.env`.
 
+After a change of these addresses, recreate the network of the stack:
+`docker compose down`, then `docker compose up -d`.
+
+## Upgrade
+
+To upgrade a stack, get the new files (for example with `git pull`), then run
+`scripts/init.sh`, then `docker compose up -d`. `init.sh` keeps the values of
+`.env` and the certificate of nginx, and restarts nginx when it runs.
+
 > [!NOTE]
-> Upgrading an existing stack: recreate its network before starting it, with `docker compose down` then `docker compose up -d`. Do the same after changing these addresses.
+> A stack made before the fixed subnet (November 2026) has a network with no
+> subnet. Run `docker compose down` before `scripts/init.sh`.
+
+## Backup and restore
+
+`scripts/backup.sh` and `scripts/restore.sh` also copy the folder
+`thehive-mcp/` with the permissions files, when it is there.
+
+`restore.sh` puts back the folder `nginx/` of the backup. A backup made before
+the MCP server has an nginx template with no `/mcp`. After you restore such a
+backup, run `git restore nginx/templates/`, then `scripts/init.sh`, then
+`docker compose up -d`. `git restore` removes the changes that you made by
+hand in the template.

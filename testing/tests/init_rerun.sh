@@ -160,6 +160,15 @@ set_env_line() {
 
 env_line() { grep -E "^$1=" ./.env | head -n 1; }
 
+check_init_output() {
+  local endpoint
+  endpoint="https://$(env_line nginx_server_name | cut -d= -f2- | tr -d "\"'")/mcp"
+  grep -qF -- "${endpoint}" "${WORK}/init.log" || {
+    error "the output of scripts/init.sh --yes does not give the MCP endpoint ${endpoint}"; return 1
+  }
+  success "the output of scripts/init.sh --yes gives the MCP endpoint ${endpoint}"
+}
+
 password_stops() {
   local label=$1 env_file=$2 log=$3 code failed=0
   save_files
@@ -223,6 +232,14 @@ check_server_name_kept() {
   restore_files
   [[ "${failed}" == 0 ]] && success "init.sh with no SERVICE_HOSTNAME keeps nginx_server_name and flow_public_url of .env"
   return "${failed}"
+}
+
+check_init_output_server_name() {
+  grep -qF -- "https://mcp-rerun.test/mcp" "${WORK}/init-name.log" || {
+    error "nginx_server_name=\"mcp-rerun.test\" in .env, then init.sh: its output does not give https://mcp-rerun.test/mcp"
+    return 1
+  }
+  success "nginx_server_name=\"mcp-rerun.test\" in .env, then init.sh: its output gives https://mcp-rerun.test/mcp"
 }
 
 run_new_name() {
@@ -388,6 +405,7 @@ main() {
 
   flow_key_before=$(key_sum "${FLOW_KEY_FILE}")
   check_init_succeeds || failed=1
+  check_init_output || failed=1
   check_flow_key_kept "${flow_key_before}" || failed=1
   check_env_kept || failed=1
   check_certificate_kept || failed=1
@@ -405,6 +423,7 @@ main() {
   check_empty_password || failed=1
   check_missing_password || failed=1
   check_server_name_kept || failed=1
+  check_init_output_server_name || failed=1
   check_prompt_default || failed=1
   run_new_name
   check_server_name_follows || failed=1

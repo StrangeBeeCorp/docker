@@ -141,6 +141,13 @@ rsync -a ${BACKUP_FOLDER}/nginx/ ${DOCKER_COMPOSE_PATH}/nginx  ||
  { echo " Nginx configuration and certificates restore failed"; exit 1; } 
 rsync -a ${BACKUP_FOLDER}/certificates/ ${DOCKER_COMPOSE_PATH}/certificates  ||
  { echo " certificates restore failed"; exit 1; } 
+if [[ -d "${BACKUP_FOLDER}/thehive-mcp" ]]; then
+  echo "Restoring the TheHive MCP server configuration..."
+  rsync -a "${BACKUP_FOLDER}/thehive-mcp/" "${DOCKER_COMPOSE_PATH}/thehive-mcp" || {
+    echo "TheHive MCP server configuration restore failed"
+    exit 1
+  }
+fi
 
 ## Restart services
 echo "Restarting services..."

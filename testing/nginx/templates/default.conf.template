@@ -1,3 +1,21 @@
+upstream thehive-mcp {
+    zone thehive_mcp 64k;
+    resolver 127.0.0.11 valid=1s ipv6=off;
+    server thehive-mcp:8082 resolve;
+}
+
+map $http_authorization $mcp_bearer_key {
+    "~*^Bearer\s+(?<bearer_key>\S+)$" $bearer_key;
+    default "";
+}
+
+map $http_x_thehive_api_key $mcp_caller_key {
+    "" $mcp_bearer_key;
+    default $http_x_thehive_api_key;
+}
+
+limit_conn_zone $binary_remote_addr zone=mcp_per_address:10m;
+
 server {
     listen 443 ssl;
     http2 on;
@@ -55,5 +73,31 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         add_header              Strict-Transport-Security "max-age=31536000; includeSubDomains";
         proxy_http_version      1.1;
+    }
+
+    location /mcp {
+        auth_request /_mcp_auth;
+        limit_conn mcp_per_address 20;
+        limit_conn_status 503;
+        proxy_pass_request_headers off;
+        proxy_set_header Authorization "Bearer $mcp_caller_key";
+        proxy_set_header X-TheHive-Org $http_x_thehive_org;
+        proxy_set_header Content-Type $content_type;
+        proxy_set_header Accept $http_accept;
+        proxy_set_header Mcp-Session-Id $http_mcp_session_id;
+        proxy_set_header MCP-Protocol-Version $http_mcp_protocol_version;
+        proxy_set_header Last-Event-ID $http_last_event_id;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains";
+        proxy_pass http://thehive-mcp;
+        proxy_http_version 1.1;
+    }
+
+    location = /_mcp_auth {
+        internal;
+        proxy_pass http://thehive:9000/thehive/api/v1/user/current;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Authorization "Bearer $mcp_caller_key";
     }
 }
