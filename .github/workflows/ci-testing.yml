@@ -35,6 +35,11 @@ jobs:
       - name: Initialise the stack (non-interactive)
         run: bash ./scripts/init.sh --yes
 
+      - name: Give the admin permission profile to the TheHive MCP server
+        run: >-
+          sed -i 's/^thehivemcp_permissions=.*/thehivemcp_permissions=admin/'
+          .env
+
       - name: Start the stack (gated on health)
         run: docker compose up -d --wait --wait-timeout 600
 
@@ -56,6 +61,9 @@ jobs:
           echo "TheHive Flow is not ready"
           exit 1
 
+      - name: Licence places test (before the checks that create users)
+        run: bash ./tests/licence_seats.sh
+
       - name: TheHive Flow connection test (connector, JWT authentication)
         run: bash ./tests/flow.sh
 
@@ -67,6 +75,24 @@ jobs:
 
       - name: Cortex analyzer test (job run through the Docker socket)
         run: bash ./tests/cortex.sh
+
+      - name: TheHive MCP server test
+        run: bash ./tests/mcp.sh
+
+      - name: TheHive MCP server guards test
+        run: bash ./tests/mcp_guards.sh
+
+      - name: TheHive MCP server permission test
+        run: bash ./tests/mcp_permissions.sh
+
+      - name: Accounts for MCP clients test
+        run: bash ./tests/mcp_accounts.sh
+
+      - name: Second run of init.sh with a full trial licence
+        run: bash ./tests/init_licence_full.sh
+
+      - name: Second run of init.sh on the started stack
+        run: bash ./tests/init_rerun.sh
 
       - name: Collect container logs on failure
         if: failure()

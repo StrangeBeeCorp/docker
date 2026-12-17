@@ -16,6 +16,14 @@ CERT_FILE="${NGINX_CERT_DIR}/server.crt"
 KEY_FILE="${NGINX_CERT_DIR}/server.key"
 CA_FILE="${NGINX_CERT_DIR}/ca.pem"
 
+self_signed_certificate_valid() {
+  local subject
+  [[ -s "${CERT_FILE}" && -s "${KEY_FILE}" ]] || return 1
+  openssl x509 -noout -checkend 0 -in "${CERT_FILE}" >/dev/null 2>&1 || return 1
+  subject=$(openssl x509 -noout -subject -nameopt multiline -in "${CERT_FILE}" 2>/dev/null) || return 1
+  [[ "${subject}" == *"commonName"*"= $1" ]]
+}
+
 check_user_certificates() {    ## this function is called in init.sh
 
 local SERVER_NAME=$1
@@ -36,15 +44,17 @@ else
     * ${USER_CERT_DIR}/server.key
     * ${USER_CERT_DIR}/ca.pem
 "
-    success "Generating self-signed certificate..."
-    # Generate self-signed certificate
-    openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+    if self_signed_certificate_valid "${SERVER_NAME:-localhost}"; then
+      success "Keeping the self-signed certificate for ${SERVER_NAME:-localhost}."
+    else
+      success "Generating self-signed certificate..."
+      openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
         -keyout "$KEY_FILE" \
         -out "$CERT_FILE" \
         -subj "/CN=${SERVER_NAME:-localhost}"
-    chmod 600 "${KEY_FILE}"  # Private key: readable by its owner only (openssl defaults differ between platforms)
-    success "Self-signed certificate generated for ${SERVER_NAME:-localhost}."
+      chmod 600 "${KEY_FILE}"
+      success "Self-signed certificate generated for ${SERVER_NAME:-localhost}."
+    fi
     export NGINX_SSL_TRUSTED_CERTIFICATE_CONFIG="" # Do not fill in NGINX configuration when using self signed certificate
-fi 
+  fi
 }
-

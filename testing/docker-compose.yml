@@ -413,6 +413,43 @@ services:
       com.strangebee.version: "${thehive_flow_image_version}"
       com.strangebee.dependency: "postgresql, temporal, s3-store"
 
+  thehive-mcp:
+    image: >-
+      ghcr.io/strangebeecorp/thehivemcp/thehivemcp:${thehivemcp_image_version}
+    container_name: thehive-mcp
+    hostname: thehive-mcp
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      THEHIVE_URL: "http://thehive:9000/thehive"
+      PERMISSIONS_CONFIG: "${thehivemcp_permissions:-read_only}"
+      CORTEX_ID: "cortex"
+    volumes:
+      - ./thehive-mcp/config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "/app/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 30
+    networks:
+      - thehive-cortex-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.500'
+    labels:
+      com.strangebee.stack: "thehive-cortex-stack"
+      com.strangebee.service: "thehive-mcp"
+      com.strangebee.role: "application"
+      com.strangebee.environment: "testing"
+      com.strangebee.version: "${thehivemcp_image_version}"
+      com.strangebee.dependency: "thehive"
+
   nginx:
     image: "nginx:${nginx_image_version}"
     container_name: nginx

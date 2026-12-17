@@ -205,7 +205,7 @@ init() {
   success "Initialisation completed."
   info "Set jwt_signing_key from ${ENVFILE} in TheHive: flow.jwt_signing_key in application.conf (TH_FLOW_KEY when TheHive runs without --no-config)"
   info "Run the following command to start applications:
-        $ docker compose up -d
+        $ docker compose up -d --wait
         "
 }
 

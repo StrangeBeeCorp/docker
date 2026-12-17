@@ -30,7 +30,9 @@
 
 # Ignore TheHive Flow secrets and rendered Temporal configuration
 /*/thehive-flow/secret/*
+/*/thehive-mcp/secret/*
 /*/temporal/config/temporal-server.yaml
+/*/thehive-mcp/config/*
 
 # Keep track of .gitkeep files to guarantee folder permissions are correct
 !/**/.gitkeep

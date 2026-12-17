@@ -147,6 +147,13 @@ echo "Starting backup of Nginx and certificates..."
 rsync -aW --no-compress ${DOCKER_COMPOSE_PATH}/nginx/ ${BACKUP_FOLDER}/nginx || { echo " Backup of Nginx failed"; exit 1; }
 rsync -aW --no-compress ${DOCKER_COMPOSE_PATH}/certificates/ ${BACKUP_FOLDER}/certificates || { echo " Backup of Nginx and certificates failed"; exit 1; }
 echo "Backup of certificates completed."
+if [[ -d "${DOCKER_COMPOSE_PATH}/thehive-mcp" ]]; then
+  rsync -aW --no-compress "${DOCKER_COMPOSE_PATH}/thehive-mcp/" "${BACKUP_FOLDER}/thehive-mcp" || {
+    echo "Backup of the TheHive MCP server configuration failed"
+    exit 1
+  }
+  echo "Backup of the TheHive MCP server configuration completed."
+fi
 
 ## Restart services
 echo "Restarting services..."

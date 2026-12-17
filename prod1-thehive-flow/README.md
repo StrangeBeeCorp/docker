@@ -10,7 +10,7 @@ Services: `thehive-flow`, `postgresql` (dedicated to TheHive Flow and Temporal, 
 bash ./scripts/init.sh
 printf '%s' '<thehive-api-key>' > ./thehive-flow/secret/thehive-api-key
 chmod 600 ./thehive-flow/secret/thehive-api-key
-docker compose up -d
+docker compose up -d --wait
 curl -fsS http://127.0.0.1:9090/readyz
 ```
 
@@ -64,6 +64,7 @@ The backup contains `.env`, with every secret of the stack: the databases can on
 
 ## Upgrades
 
-Image tags are pinned in `../versions.env`. Run `bash ./scripts/init.sh` again to apply them, then `docker compose up -d`.
+Image tags are pinned in `../versions.env`. Run `bash ./scripts/init.sh` again
+to apply them, then `docker compose up -d --wait`.
 
 Temporal minor upgrades require a database schema update (`temporal-sql-tool update-schema`) and must be applied one minor version at a time: follow Temporal's upgrade documentation before changing the minor version of `temporal_image_version`, and keep `temporal_admin_tools_image_version` on the same minor (its `temporal-sql-tool` ships the schema for that minor).
