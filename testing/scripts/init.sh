@@ -17,17 +17,18 @@ done
 
 STATUS=0
 
-define_hostname(){
-SYSTEM_HOSTNAME=$(uname -n)
-if [[ "${ASSUME_YES}" -eq 1 ]]; then
-    SERVICE_HOSTNAME="${SERVICE_HOSTNAME:-${SYSTEM_HOSTNAME}}"
+define_hostname() {
+  SYSTEM_HOSTNAME=$(uname -n)
+  CURRENT_HOSTNAME=$(existing_value nginx_server_name)
+  local default_hostname=${CURRENT_HOSTNAME:-${SYSTEM_HOSTNAME}}
+  if [[ "${ASSUME_YES}" -eq 1 ]]; then
+    SERVICE_HOSTNAME="${SERVICE_HOSTNAME:-${default_hostname}}"
     return
-fi
-info "Define the hostname used to connect to this server"
-read -p "Server Name (default: ${SYSTEM_HOSTNAME} ): " choice
-SERVICE_HOSTNAME=${choice:-${SYSTEM_HOSTNAME}}
+  fi
+  info "Define the hostname used to connect to this server"
+  read -r -p "Server Name (default: ${default_hostname} ): " choice
+  SERVICE_HOSTNAME=${choice:-${default_hostname}}
 }
-
 
 ## Value of a key in the existing .env file, empty if absent
 existing_value() {
@@ -39,6 +40,35 @@ secret_value() {
   local value
   value=$(existing_value "$1")
   echo "${value:-$(openssl rand -hex 32)}"
+}
+
+elasticsearch_has_data() {
+  local dir=./elasticsearch/data entry
+  [[ -e "${dir}" ]] || return 1
+  [[ -r "${dir}" && -x "${dir}" ]] || return 0
+  for entry in "${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*; do
+    [[ -e "${entry}" && "${entry##*/}" != .gitkeep ]] && return 0
+  done
+  return 1
+}
+
+elasticsearch_password() {
+  local value
+  value=$(existing_value elasticsearch_password)
+  value=${value#\'}
+  value=${value%\'}
+  if [[ -z "${value}" ]]; then
+    if elasticsearch_has_data; then
+      error "elasticsearch_password is empty or missing in ./.env, and ./elasticsearch/data already holds data. Set elasticsearch_password to the password of this Elasticsearch, then run this script again."
+      return 1
+    fi
+    value=$(openssl rand -hex 32)
+  fi
+  if [[ ! "${value}" =~ ^[A-Za-z0-9]+$ ]]; then
+    error "elasticsearch_password in ./.env must hold letters and digits only."
+    return 1
+  fi
+  echo "${value}"
 }
 
 ## Value of a key in the existing .env file, or its default in dot.env.template
@@ -190,7 +220,7 @@ setup_docker_socket() {
 }
 
 init() {
-    ELASTICSEARCH_PASSWORD=$(head -c 8192 /dev/urandom | LC_CTYPE=C tr -dc '[:alnum:]' | head -c 64)
+  ELASTICSEARCH_PASSWORD=$(elasticsearch_password) || exit 1
 
     ## TheHive Flow secrets are kept from a previous run: its databases are initialised with them
     POSTGRES_PASSWORD=$(secret_value postgres_password)
@@ -247,7 +277,7 @@ _EOF_
     ENVFILE="./.env"
     # Ask user for service hostname
     define_hostname
-    check_user_certificates ${SYSTEM_HOSTNAME}
+  check_user_certificates "${SERVICE_HOSTNAME}"
     # bash $(dirname $0)/generate_certs.sh ${SYSTEM_HOSTNAME} # Generate Nginx self-signed certificates if no certificate is installed.
     ## Values set by this script, the others come from the existing .env or dot.env.template
     ENV_UID=$(id -u)
@@ -261,7 +291,10 @@ _EOF_
     ENV_temporal_db_password=${TEMPORAL_DB_PASSWORD}
     ENV_s3_secret_access_key=${S3_SECRET_ACCESS_KEY}
     ENV_jwt_signing_key=${JWT_SIGNING_KEY}
+  CURRENT_FLOW_URL=$(existing_value flow_public_url)
+  if [[ "${SERVICE_HOSTNAME}" != "${CURRENT_HOSTNAME}" || -z "${CURRENT_FLOW_URL}" ]]; then
     ENV_flow_public_url=https://${SERVICE_HOSTNAME}/flow
+  fi
     render_env_file
 
     ## INIT THEHIVE FLOW
