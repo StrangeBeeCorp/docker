@@ -10,6 +10,7 @@ COPY="${MCP_WORK}/stack"
 STACK="${COPY}/testing"
 RUN_ID="$(date +%s)-$$"
 PERMISSIONS_FILE="mcp-backup-search-only-${RUN_ID}.yaml"
+CLIENT_KEY_FILE="thehive-mcp/secret/analyst-mcp-api-key"
 export COMPOSE_PROJECT_NAME="mcp-backup-test"
 
 # shellcheck disable=SC2329
@@ -60,12 +61,14 @@ check_backup_restore() {
   [[ -n "${backup}" ]] || {
     error "scripts/backup.sh made no backup folder in ${MCP_WORK}/backup"; return 1
   }
+  cp -p "${STACK}/${CLIENT_KEY_FILE}" "${MCP_WORK}/client-key.saved" 2>/dev/null || : >"${MCP_WORK}/client-key.saved"
   in_stack reset bash -c 'echo y | bash ./scripts/reset.sh' || {
     error "scripts/reset.sh failed"
     tail -20 "${MCP_WORK}/reset.log" >&2
     return 1
   }
-  rm -f "${STACK}"/thehive-mcp/config/*.yaml
+  check_client_key_reset || failed=1
+  rm -f "${STACK}"/thehive-mcp/config/*.yaml "${STACK}/${CLIENT_KEY_FILE}"
   in_stack restore bash ./scripts/restore.sh . "${backup}" || {
     error "scripts/restore.sh failed"
     tail -20 "${MCP_WORK}/restore.log" >&2
@@ -92,8 +95,37 @@ check_backup_restore() {
     error "restored stack, permissions file ${PERMISSIONS_FILE}: get-resource -> '${outcome}' (expected 'refused')"
     failed=1
   }
+  check_client_key_restored || failed=1
   [[ "${failed}" == 0 ]] && success "the restored stack has the permissions file and its profile"
   return "${failed}"
+}
+
+check_client_key_reset() {
+  [[ ! -e "${STACK}/${CLIENT_KEY_FILE}" ]] || {
+    error "scripts/reset.sh on a stack with ${CLIENT_KEY_FILE} -> the file is still there (expected removed)"
+    return 1
+  }
+  success "scripts/reset.sh removes ${CLIENT_KEY_FILE}"
+}
+
+check_client_key_restored() {
+  local mode code key file="${STACK}/${CLIENT_KEY_FILE}"
+  if [[ ! -s "${MCP_WORK}/client-key.saved" ]] || ! cmp -s "${MCP_WORK}/client-key.saved" "${file}"; then
+    error "after backup.sh, reset.sh and restore.sh, ${CLIENT_KEY_FILE} is missing or different (expected the file of init.sh)"
+    return 1
+  fi
+  mode=$(stat -c '%a' "${file}" 2>/dev/null || stat -f '%Lp' "${file}" 2>/dev/null)
+  [[ "${mode}" == "600" ]] || {
+    error "after restore.sh, mode of ${CLIENT_KEY_FILE} -> '${mode}' (expected 600)"; return 1
+  }
+  key=$(tr -d '\r\n' <"${file}")
+  printf 'X-TheHive-Api-Key: %s\n' "${key}" >"${MCP_WORK}/client-header"
+  chmod 600 "${MCP_WORK}/client-header"
+  code=$(mcp_post "${MCP_WORK}/client-header" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"'"${MCP_PROTOCOL_VERSION}"'","capabilities":{},"clientInfo":{"name":"testing-stack-tests","version":"1"}}}')
+  [[ "${code}" == "200" ]] || {
+    error "after restore.sh, MCP initialize with the key of ${CLIENT_KEY_FILE} -> HTTP ${code} (expected 200)"; return 1
+  }
+  success "the restore puts back ${CLIENT_KEY_FILE} with the mode 600, and its key works"
 }
 
 check_old_layout_backup_restore() {

@@ -3,7 +3,7 @@
 set -uo pipefail
 
 STACKS=("$@")
-[[ ${#STACKS[@]} -gt 0 ]] || STACKS=(prod1-thehive prod2-thehive prod1-cortex prod2-cortex)
+[[ ${#STACKS[@]} -gt 0 ]] || STACKS=(prod1-thehive prod2-thehive prod1-cortex prod2-cortex prod1-thehive-flow prod2-thehive-flow)
 SOURCE=$(git rev-parse --show-toplevel)
 URL="https://127.0.0.1"
 CURL_ARGS=(-sk --connect-timeout 5 --max-time 30)
@@ -69,6 +69,9 @@ services:
       - ./no-docker-socket:/var/run/docker.sock
 _EOF_
       ;;
+    *thehive-flow)
+      printf 'services: {}\n' >"${WORK}/workstation.yml"
+      ;;
     *) return 1 ;;
   esac
 }
@@ -107,7 +110,7 @@ run_limited() {
 run_init() {
   (cd "${CURRENT}" && run_limited "${INIT_TIMEOUT}" env SERVICE_HOSTNAME=localhost \
     COMPOSE_PROJECT_NAME="rerun-test-$(basename "${CURRENT}")" COMPOSE_FILE="docker-compose.yml:${WORK}/workstation.yml" \
-    bash ./scripts/init.sh --yes) >"${WORK}/$1.log" 2>&1
+    FLOW_THEHIVE_URL=http://thehive.invalid:9000 bash ./scripts/init.sh --yes) >"${WORK}/$1.log" 2>&1
 }
 
 index_file() {
@@ -181,9 +184,41 @@ add_data() {
   esac
 }
 
+check_start_command() {
+  local stack=$1 log="${WORK}/$1-init1.log" command found=0 failed=0
+  while IFS= read -r command; do
+    found=1
+    [[ "${command}" == "docker compose up -d --wait"* ]] || {
+      error "${stack}: scripts/init.sh --yes tells to run '${command}' (expected docker compose up -d --wait)"
+      failed=1
+    }
+  done < <(grep -oE $'docker compose up[^\'"]*' "${log}" || true)
+  [[ "${found}" == 1 ]] || {
+    error "${stack}: the output of scripts/init.sh --yes does not tell to run docker compose up -d --wait"
+    failed=1
+  }
+  [[ "${failed}" == 0 ]] && success "${stack}: scripts/init.sh tells to run docker compose up -d --wait"
+  return "${failed}"
+}
+
+flow_checks() {
+  local stack=$1
+  info "--- ${stack} ---"
+  copy_stack "${stack}"
+  write_override "${stack}"
+  run_init "${stack}-init1" || {
+    error "${stack}: first run of scripts/init.sh --yes failed"
+    tail -20 "${WORK}/${stack}-init1.log" >&2; return 1
+  }
+  check_start_command "${stack}"
+}
+
 check_stack() {
   local failed=0
-  stack_checks "$1" || failed=1
+  case "$1" in
+    *thehive-flow) flow_checks "$1" || failed=1 ;;
+    *) stack_checks "$1" || failed=1 ;;
+  esac
   (cd "${CURRENT}" && compose down -v >/dev/null 2>&1)
   rm -rf "${WORK:?}/root"
   CURRENT=""
@@ -201,6 +236,7 @@ stack_checks() {
     error "${stack}: first run of scripts/init.sh --yes failed"
     tail -20 "${WORK}/${stack}-init1.log" >&2; return 1
   }
+  check_start_command "${stack}" || failed=1
   start "${stack}-up1" || {
     error "${stack}: the new stack does not start"
     tail -40 "${WORK}/${stack}-up1.log" >&2; return 1

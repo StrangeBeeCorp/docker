@@ -17,8 +17,6 @@ for arg in "$@"; do
   esac
 done
 
-STATUS=0
-
 define_hostname() {
   SYSTEM_HOSTNAME=$(uname -n)
   CURRENT_HOSTNAME=$(existing_value nginx_server_name)
@@ -27,7 +25,7 @@ define_hostname() {
     SERVICE_HOSTNAME="${SERVICE_HOSTNAME:-${default_hostname}}"
     return
   fi
-  info "Define the hostname used to connect to this server"
+  info "Define the server name used to connect to this server: the name of this machine when other machines connect to it, or localhost when only this workstation uses the stack"
   read -r -p "Server Name (default: ${default_hostname} ): " choice
   SERVICE_HOSTNAME=${choice:-${default_hostname}}
 }
@@ -326,7 +324,6 @@ init() {
 play.http.secret.key="${play_secret}"
 _EOF_
   else
-    STATUS=1
     warning "${THEHIVESECRETFILE} file already exists and has not been modified."
   fi
 
@@ -345,7 +342,6 @@ _EOF_
 play.http.secret.key="${play_secret}"
 _EOF_
   else
-    STATUS=1
     warning "${CORTEXSECRETFILE} file already exists and has not been modified."
   fi
 
@@ -385,22 +381,20 @@ _EOF_
   setup_databases
   setup_temporal
   setup_thehive_flow_access
+  setup_mcp_client_access
   setup_cortex_access
   restart_running_nginx
 
-  info "Default accounts:
-        TheHive superadmin: ${THEHIVE_ADMIN_USER} / ${THEHIVE_ADMIN_PASSWORD}
-        Cortex superadmin:  ${CORTEX_ADMIN_USER} / ${CORTEX_ADMIN_PASSWORD} (cortex_admin_password in .env)
+  info "Addresses and default accounts:
+        TheHive:            https://${SERVICE_HOSTNAME}/thehive
+        Cortex:             https://${SERVICE_HOSTNAME}/cortex
         TheHive MCP server: https://${SERVICE_HOSTNAME}/mcp, with the header X-TheHive-Api-Key: <TheHive API key>
+        TheHive superadmin: ${THEHIVE_ADMIN_USER} / ${THEHIVE_ADMIN_PASSWORD}
+        TheHive analyst:    ${UI_USER} / ${UI_PASSWORD}
+        MCP client account: ${MCP_CLIENT_USER}, its API key in ${MCP_CLIENT_KEY_FILE}
+        Cortex superadmin:  ${CORTEX_ADMIN_USER} / ${CORTEX_ADMIN_PASSWORD} (cortex_admin_password in .env)
         Change these passwords before exposing this host.
         "
-  if [[ "${STATUS}" == 0 ]]; then
-    success "Initialisation completed."
-    info "Run the following command to start applications:
-        $ docker compose up
-        "
-    exit 0
-  fi
 }
 
 check_permissions() {
@@ -414,7 +408,7 @@ check_permissions() {
 ## ENSURE PERMISSIONS ARE WELL SET BEFORE INITIALISING
 if check_permissions; then
   init
-  success "Environment initialized successfully. Run 'docker compose up' to start the application stack."
+  success "Environment initialized successfully. Run 'docker compose up -d --wait' to start the application stack."
 else
   error "Initialisation did not complete due to permissions issue. Please run ./scripts/check_permissions.sh to check"
 fi

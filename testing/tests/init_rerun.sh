@@ -12,6 +12,9 @@ LOGIN_TIMEOUT=180
 CERT="./nginx/certs/server.crt"
 CERT_KEY="./nginx/certs/server.key"
 FLOW_KEY_FILE="./thehive-flow/secret/thehive-api-key"
+MCP_URL="${MCP_URL:-https://127.0.0.1/mcp}"
+CLIENT_KEY_FILE="./thehive-mcp/secret/analyst-mcp-api-key"
+UNKNOWN_KEY="0000000000000000000000000000dead"
 
 info() { echo "[INFO] $1" >&2; }
 success() { echo "[SUCCESS] $1" >&2; }
@@ -370,6 +373,51 @@ check_custom_certificate() {
   return "${failed}"
 }
 
+check_init_output_welcome() {
+  local name failed=0 text key command
+  name=$(env_line nginx_server_name | cut -d= -f2- | tr -d "\"'")
+  for text in "https://${name}/thehive" "https://${name}/cortex" "analyst@thehive.local" "analyst-mcp@thehive.local" \
+    "thehive-mcp/secret/analyst-mcp-api-key" "docker compose up -d --wait"; do
+    grep -qF -- "${text}" "${WORK}/init.log" || {
+      error "the output of scripts/init.sh --yes does not give '${text}'"
+      failed=1
+    }
+  done
+  grep -qE 'analyst@thehive\.local.*secret' "${WORK}/init.log" || {
+    error "the output of scripts/init.sh --yes does not give the password 'secret' of analyst@thehive.local"
+    failed=1
+  }
+  key=$(tr -d '\r\n' <"${CLIENT_KEY_FILE}" 2>/dev/null)
+  if [[ -n "${key}" ]] && grep -qF -- "${key}" "${WORK}/init.log"; then
+    error "the output of scripts/init.sh --yes holds the caller key of ${CLIENT_KEY_FILE} (expected never)"
+    failed=1
+  fi
+  while IFS= read -r command; do
+    [[ "${command}" == "docker compose up -d --wait"* ]] || {
+      error "the output of scripts/init.sh --yes tells to run '${command}' (expected docker compose up -d --wait)"
+      failed=1
+    }
+  done < <(grep -oE $'docker compose up[^\'"]*' "${WORK}/init.log" || true)
+  [[ "${failed}" == 0 ]] && success "the output of scripts/init.sh --yes gives the URLs, the accounts, the key file and up -d --wait"
+  return "${failed}"
+}
+
+check_prompt_names_localhost() {
+  local hint
+  hint=$(grep -iE 'server name|hostname' "${WORK}/init-prompt.log" 2>/dev/null || true)
+  [[ "${hint}" == *localhost* ]] || {
+    error "the lines of scripts/init.sh that ask for the server name do not name localhost (expected a hint for one workstation)"
+    return 1
+  }
+  success "the prompt of the server name names localhost"
+}
+
+key_in_log() {
+  local key
+  key=$(tr -d '\r\n' <"${CLIENT_KEY_FILE}" 2>/dev/null)
+  [[ -n "${key}" ]] && grep -qF -- "${key}" "$1"
+}
+
 key_sum() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1; }
 
 check_flow_key_kept() {
@@ -390,9 +438,98 @@ check_flow_key_kept() {
   success "a second init.sh keeps ${FLOW_KEY_FILE}, and TheHive accepts its key"
 }
 
+mcp_initialize_code() {
+  local key
+  key=$(tr -d '\r\n' <"${CLIENT_KEY_FILE}" 2>/dev/null)
+  [[ -n "${key}" ]] || {
+    echo "no-key"; return 0
+  }
+  printf 'X-TheHive-Api-Key: %s\n' "${key}" >"${WORK}/client-header"
+  chmod 600 "${WORK}/client-header"
+  curl_api -o /dev/null -w '%{http_code}' -X POST "${MCP_URL}" -H "@${WORK}/client-header" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"testing-stack-tests","version":"1"}}}' \
+    2>/dev/null || true
+}
+
+check_client_key_kept() {
+  local after code
+  after=$(key_sum "${CLIENT_KEY_FILE}")
+  [[ -n "$1" && "$1" == "${after}" ]] || {
+    error "${CLIENT_KEY_FILE} before and after a second init.sh: SHA-256 '${1:-no file}' then '${after:-no file}' (expected the same file)"
+    return 1
+  }
+  code=$(mcp_initialize_code)
+  [[ "${code}" == "200" ]] || {
+    error "after a second init.sh, MCP initialize with the key of ${CLIENT_KEY_FILE} -> ${code} (expected 200)"; return 1
+  }
+  success "a second init.sh keeps ${CLIENT_KEY_FILE}, and its key works"
+}
+
+check_client_key_mode_restored() {
+  local before after mode
+  before=$(key_sum "${CLIENT_KEY_FILE}")
+  [[ -n "${before}" ]] || {
+    error "${CLIENT_KEY_FILE} is missing before the check (expected the file of the first run)"; return 1
+  }
+  chmod 644 "${CLIENT_KEY_FILE}"
+  bash ./scripts/init.sh --yes >"${WORK}/init-key-mode.log" 2>&1
+  mode=$(stat -c '%a' "${CLIENT_KEY_FILE}" 2>/dev/null || stat -f '%Lp' "${CLIENT_KEY_FILE}" 2>/dev/null)
+  after=$(key_sum "${CLIENT_KEY_FILE}")
+  [[ "${mode}" == "600" && "${after}" == "${before}" ]] || {
+    error "${CLIENT_KEY_FILE} with mode 644 and a key that works, then init.sh --yes -> mode '${mode:-no file}', same key: $([[ "${after}" == "${before}" ]] && echo yes || echo no) (expected mode 600, same key)"
+    return 1
+  }
+  success "init.sh sets the mode 600 again on a kept ${CLIENT_KEY_FILE}"
+}
+
+check_client_key_renewed_when_refused() {
+  local code
+  [[ -f "${CLIENT_KEY_FILE}" ]] || {
+    error "${CLIENT_KEY_FILE} is missing before the check (expected the file of the first run)"; return 1
+  }
+  printf '%s\n' "${UNKNOWN_KEY}" >"${CLIENT_KEY_FILE}"
+  bash ./scripts/init.sh --yes >"${WORK}/init-key-refused.log" 2>&1
+  if grep -qF "${UNKNOWN_KEY}" "${CLIENT_KEY_FILE}" 2>/dev/null; then
+    error "a key that TheHive refuses in ${CLIENT_KEY_FILE}, then init.sh --yes -> the same key (expected a new key)"
+    return 1
+  fi
+  code=$(mcp_initialize_code)
+  [[ "${code}" == "200" ]] || {
+    error "a key that TheHive refuses in ${CLIENT_KEY_FILE}, then init.sh --yes: MCP initialize with the new key -> ${code} (expected 200)"
+    return 1
+  }
+  if key_in_log "${WORK}/init-key-refused.log"; then
+    error "a key that TheHive refuses in ${CLIENT_KEY_FILE}, then init.sh --yes: its output holds the new key (expected never)"
+    return 1
+  fi
+  success "init.sh replaces a refused key of ${CLIENT_KEY_FILE} with a key that works"
+}
+
+check_client_key_recreated_when_missing() {
+  local code mode
+  rm -f "${CLIENT_KEY_FILE}"
+  bash ./scripts/init.sh --yes >"${WORK}/init-key-missing.log" 2>&1
+  mode=$(stat -c '%a' "${CLIENT_KEY_FILE}" 2>/dev/null || stat -f '%Lp' "${CLIENT_KEY_FILE}" 2>/dev/null)
+  [[ "${mode}" == "600" ]] || {
+    error "${CLIENT_KEY_FILE} removed, then init.sh --yes -> mode '${mode:-no file}' (expected a file with mode 600)"
+    return 1
+  }
+  code=$(mcp_initialize_code)
+  [[ "${code}" == "200" ]] || {
+    error "${CLIENT_KEY_FILE} removed, then init.sh --yes: MCP initialize with its key -> ${code} (expected 200)"
+    return 1
+  }
+  if key_in_log "${WORK}/init-key-missing.log"; then
+    error "${CLIENT_KEY_FILE} removed, then init.sh --yes: its output holds the new key (expected never)"
+    return 1
+  fi
+  success "init.sh writes a missing ${CLIENT_KEY_FILE} again, with the mode 600 and a key that works"
+}
+
 main() {
   info "=== Second init.sh run test ==="
-  local failed=0 password flow_key_before
+  local failed=0 password client_key_before flow_key_before
   for cmd in curl docker openssl shasum; do
     command -v "${cmd}" >/dev/null 2>&1 || {
       error "${cmd} not found"; exit 1
@@ -400,13 +537,16 @@ main() {
   done
   cp -p ./.env "${WORK}/env.before"
   cert_fingerprint >"${WORK}/cert.before"
+  client_key_before=$(key_sum "${CLIENT_KEY_FILE}")
+  flow_key_before=$(key_sum "${FLOW_KEY_FILE}")
   password=$(sed -n 's/^cortex_admin_password=//p' ./.env | sed -e 's/^"//' -e 's/"$//')
   printf '{"user":"%s","password":"%s"}' "${CORTEX_ADMIN_USER}" "${password:-secret}" >"${WORK}/cortex-login.json"
 
-  flow_key_before=$(key_sum "${FLOW_KEY_FILE}")
   check_init_succeeds || failed=1
   check_init_output || failed=1
   check_flow_key_kept "${flow_key_before}" || failed=1
+  check_init_output_welcome || failed=1
+  check_client_key_kept "${client_key_before}" || failed=1
   check_env_kept || failed=1
   check_certificate_kept || failed=1
   docker compose up -d --wait --wait-timeout 600 >"${WORK}/up.log" 2>&1 || {
@@ -425,6 +565,10 @@ main() {
   check_server_name_kept || failed=1
   check_init_output_server_name || failed=1
   check_prompt_default || failed=1
+  check_prompt_names_localhost || failed=1
+  check_client_key_mode_restored || failed=1
+  check_client_key_renewed_when_refused || failed=1
+  check_client_key_recreated_when_missing || failed=1
   run_new_name
   check_server_name_follows || failed=1
   check_certificate_follows_name || failed=1

@@ -38,6 +38,9 @@ server {
     proxy_buffering off;
     client_header_buffer_size 8k;
 
+    location = / {
+        return 302 /thehive;
+    }
 
     location /thehive {
         proxy_pass http://thehive:9000/thehive;  # Forward requests to TheHive

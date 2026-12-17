@@ -61,7 +61,7 @@ analyst_key_file() {
   local login=$1
   thehive_admin 200 GET "/api/v1/user/${login}" >/dev/null 2>&1 \
     || thehive_admin 201 POST /api/v1/user \
-      '{"login":"'"${login}"'","name":"'"${login}"'","profile":"analyst","organisation":"'"${TEST_ORG}"'"}' >/dev/null \
+      '{"login":"'"${login}"'","name":"'"${login}"'","type":"Service","profile":"analyst","organisation":"'"${TEST_ORG}"'"}' >/dev/null \
     || return 1
   key_file "${login}"
 }

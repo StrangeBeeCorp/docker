@@ -13,8 +13,6 @@ for arg in "$@"; do
   esac
 done
 
-STATUS=0
-
 define_hostname(){
 SYSTEM_HOSTNAME=$(uname -n)
 if [[ "${ASSUME_YES}" -eq 1 ]]; then
@@ -59,7 +57,6 @@ init() {
 play.http.secret.key="$(head -c 8192 /dev/urandom | LC_CTYPE=C tr -dc '[:alnum:]' | head -c 64)"
 _EOF_
     else
-        STATUS=1
         warning "${THEHIVESECRETFILE} file already exists and has not been modified."
     fi
 
@@ -87,17 +84,7 @@ GID=${CURRENT_GROUP_ID}
 nginx_server_name="${SERVICE_HOSTNAME}"
 nginx_ssl_trusted_certificate="${NGINX_SSL_TRUSTED_CERTIFICATE_CONFIG}"
 _EOF_
-
-    if [ ${STATUS} == 0 ]
-    then
-        success "Initialisation completed."
-        info "Run the following command to start applications:
-        $ docker compose up
-        "
-        exit 0
-    fi
 }
-
 
 ## ENSURE PERMISSIONS ARE WELL SET BEFORE INITIALISING
 if [[ "${ASSUME_YES}" -eq 1 ]]; then
@@ -108,7 +95,7 @@ fi
 if [ $? -eq 0 ]
 then
     init
-  success "Environment initialized successfully. Run 'docker compose up' to start the application stack."
+  success "Environment initialized successfully. Run 'docker compose up -d --wait' to start the application stack."
 else
     error "Initialisation did not complete due to permissions issue. Please run ./scripts/check_permissions.sh to check"
 fi

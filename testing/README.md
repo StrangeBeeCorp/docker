@@ -7,6 +7,13 @@ Refer to the following documentation pages for installation instructions and con
 - [Deploy TheHive with Docker Compose](https://docs.strangebee.com/thehive/installation/docker/)
 - [Run Cortex with Docker](https://docs.strangebee.com/cortex/installation-and-configuration/run-cortex-with-docker/)
 
+## Start
+
+Run `bash ./scripts/init.sh`, then `docker compose up -d --wait`. The stack
+answers at `https://<server name>/thehive` and `https://<server name>/cortex`.
+Choose `localhost` as the server name when only this workstation uses the
+stack.
+
 ## Default accounts
 
 `scripts/init.sh` initialises the applications and prints these accounts at the end:
@@ -14,7 +21,17 @@ Refer to the following documentation pages for installation instructions and con
 | Application | Login | Password |
 |---|---|---|
 | TheHive | `admin@thehive.local` | `secret` (TheHive default) |
+| TheHive, UI | `analyst@thehive.local` | `secret` |
+| TheHive, MCP | `analyst-mcp@thehive.local` | none: API key only |
 | Cortex | `admin` | `secret`, set by `cortex_admin_password` in `.env` before the first `init.sh` run |
+
+Both analyst accounts have the profile `analyst` in the organisation `demo`.
+`analyst-mcp@thehive.local` is a service account for MCP clients: its API key
+is in `thehive-mcp/secret/analyst-mcp-api-key`.
+
+The TheHive trial licence allows 2 users that log in. When it has no free
+place, `init.sh` does not create `analyst@thehive.local`, prints a warning, and
+completes. The service accounts take no place.
 
 It also creates:
 - in TheHive, the `demo` organisation and the `thehive-flow@thehive.local` service account used by TheHive Flow
@@ -28,6 +45,11 @@ The stack has a TheHive MCP server. An MCP client, such as Claude Code,
 connects to it at `https://<server name>/mcp`, with the Streamable HTTP
 transport. `init.sh` prints this address at the end.
 
+`init.sh` writes the TheHive API key of `analyst-mcp@thehive.local` to
+`thehive-mcp/secret/analyst-mcp-api-key`, with the mode 600. git ignores this
+file, and `init.sh` never prints the key. A new run of `init.sh` keeps the key
+while TheHive accepts it.
+
 Each request must have the TheHive API key of a user, in the header
 `X-TheHive-Api-Key: <key>` or `Authorization: Bearer <key>`. nginx refuses a
 request with no key or with a key that TheHive does not accept (`401`). The
@@ -36,7 +58,8 @@ The header `X-TheHive-Org` selects another organisation of the user.
 
 The key `thehivemcp_permissions` of `.env` sets the permission profile of the
 MCP server: `read_only` (the default) or `admin`, which also lets the MCP
-client create and change data. Run `docker compose up -d` after a change.
+client create and change data. Run `docker compose up -d --wait` after a
+change.
 `init.sh` keeps the value of `.env`.
 
 For a profile of your own, put a permissions file in the folder
@@ -55,7 +78,7 @@ Example with Claude Code:
 ```bash
 export NODE_EXTRA_CA_CERTS="$PWD/nginx/certs/server.crt"
 claude mcp add --transport http thehive https://<server name>/mcp \
-  --header "X-TheHive-Api-Key: <TheHive API key>"
+  --header "X-TheHive-Api-Key: $(cat thehive-mcp/secret/analyst-mcp-api-key)"
 ```
 
 ## Configuration
@@ -69,12 +92,13 @@ The stack runs on a fixed subnet, `172.30.0.0/24` by default. TheHive, Cortex an
 If the subnet overlaps an existing network or VPN route (`Pool overlaps` at startup), change `stack_subnet`, `stack_ip_range` and the three addresses together in `.env`.
 
 After a change of these addresses, recreate the network of the stack:
-`docker compose down`, then `docker compose up -d`.
+`docker compose down`, then `docker compose up -d --wait`.
 
 ## Upgrade
 
 To upgrade a stack, get the new files (for example with `git pull`), then run
-`scripts/init.sh`, then `docker compose up -d`. `init.sh` keeps the values of
+`scripts/init.sh`, then `docker compose up -d --wait`. `init.sh` keeps the
+values of
 `.env` and the certificate of nginx, and restarts nginx when it runs.
 
 > [!NOTE]
@@ -89,5 +113,6 @@ To upgrade a stack, get the new files (for example with `git pull`), then run
 `restore.sh` puts back the folder `nginx/` of the backup. A backup made before
 the MCP server has an nginx template with no `/mcp`. After you restore such a
 backup, run `git restore nginx/templates/`, then `scripts/init.sh`, then
-`docker compose up -d`. `git restore` removes the changes that you made by
+`docker compose up -d --wait`. `git restore` removes the changes that you made
+by
 hand in the template.

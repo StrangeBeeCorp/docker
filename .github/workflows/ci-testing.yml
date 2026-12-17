@@ -61,6 +61,9 @@ jobs:
           echo "TheHive Flow is not ready"
           exit 1
 
+      - name: Licence places test (before the checks that create users)
+        run: bash ./tests/licence_seats.sh
+
       - name: TheHive Flow connection test (connector, JWT authentication)
         run: bash ./tests/flow.sh
 
@@ -81,6 +84,12 @@ jobs:
 
       - name: TheHive MCP server permission test
         run: bash ./tests/mcp_permissions.sh
+
+      - name: Accounts for MCP clients test
+        run: bash ./tests/mcp_accounts.sh
+
+      - name: Second run of init.sh with a full trial licence
+        run: bash ./tests/init_licence_full.sh
 
       - name: Second run of init.sh on the started stack
         run: bash ./tests/init_rerun.sh
