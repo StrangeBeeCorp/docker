@@ -105,7 +105,7 @@ exec &> >(tee -a "$LOG_FILE")
 echo "Restoration process started at: $(date)"
 
 ## Exit if docker compose is running
-docker compose ps | grep -q "Up" && { echo "Docker Compose services are running. Exiting. Stop services and remove data before retoring data"; exit 1; }
+[[ -n "$(docker compose -f "${DOCKER_COMPOSE_PATH}/docker-compose.yml" ps -q)" ]] && { echo "Docker Compose services are running. Exiting. Stop services and remove data before retoring data"; exit 1; }
 
 
 # Copy TheHive data
@@ -144,6 +144,6 @@ rsync -a ${BACKUP_FOLDER}/certificates/ ${DOCKER_COMPOSE_PATH}/certificates  ||
 
 ## Restart services
 echo "Restarting services..."
-docker compose up -d
+docker compose -f "${DOCKER_COMPOSE_PATH}/docker-compose.yml" up -d
 
 echo "Restoration process completed at: $(date)"
